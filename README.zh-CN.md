@@ -40,17 +40,19 @@ ChatGPT 桌面端。Dot 入口把独立且初始为空的状态目录传给本�
 向适配器提供 `HOME` 和 macOS 系统 `PATH`，并滤掉调用方的应用配置环境变量。
 如何使用配置目录、处理启动模式和重复启动，由适配器负责。
 
-如果后端提供指定配置目录和启动模式的参数，可以用类似下面的方式转发。
-请将可执行文件和选项换成后端实际支持的接口。
+如果后端文档明确支持 `--user-data-dir`，可以用下面的脚本传入配置目录。
+请把路径换成该后端可执行文件的绝对路径，把脚本保存在仓库外，再用
+`chmod u+x` 赋予执行权限。该示例由应用自行处理窗口焦点。
+[Chromium 的用户资料目录文档](https://chromium.googlesource.com/chromium/src/%2B/HEAD/docs/user_data_dir.md)
 
 ```sh
 #!/bin/sh
 set -eu
-exec "/path/to/your/profile-aware-launcher" --profile "$1" --mode "$2"
+exec "/path/to/your/profile-aware-executable" "--user-data-dir=$1"
 ```
 
-示例参数属于这个占位后端。ChatGPT 适配器需要使用你已验证的方法在独立配置中
-启动签名的桌面端。OpenAI 的公开 Dot 指南说明了如何在桌面端登录并允许本地访问，
+ChatGPT 适配器需使用你已经在签名桌面端上验证的启动方式。如后端的辅助进程
+也需要独立状态目录，适配器也要设置这些目录。OpenAI 的公开 Dot 指南说明了如何在桌面端登录并允许本地访问，
 其中没有同一 macOS 用户下的桌面端配置切换接口。如果适配器忽略配置目录或激活了
 日常窗口，需要另找能独立启动的后端。`gpt-dot` 的 Dot 启动入口要求提供适配器，
 日常桌面端通过显式的 `normal` 命令打开。

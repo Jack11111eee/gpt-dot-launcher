@@ -46,19 +46,20 @@ or `foreground`). The launcher starts it from that profile directory with
 are excluded. The adapter owns how its target handles the profile, the launch
 request, and repeated starts.
 
-For a backend with its own profile and launch-mode options, a local wrapper
-might forward the arguments this way. Replace the executable and options
-with the interface your backend actually provides.
+For a backend that documents support for `--user-data-dir`, this wrapper
+forwards the profile. Replace the path with the absolute path to that
+backend's executable, save the wrapper outside the checkout, and make it
+executable with `chmod u+x`. This backend example leaves focus behavior to
+the app. [Chromium's user data directory documentation](https://chromium.googlesource.com/chromium/src/%2B/HEAD/docs/user_data_dir.md)
 
 ```sh
 #!/bin/sh
 set -eu
-exec "/path/to/your/profile-aware-launcher" --profile "$1" --mode "$2"
+exec "/path/to/your/profile-aware-executable" "--user-data-dir=$1"
 ```
 
-The example options belong to the placeholder backend. An adapter for ChatGPT
-must be able to start the signed app in an independent profile through a
-mechanism you have verified. OpenAI's published Dot setup describes signing
+An adapter for ChatGPT must use a mechanism you have verified for the signed
+desktop app, including separate helper state wherever the backend requires it. OpenAI's published Dot setup describes signing
 in and allowing local access through the desktop app. It gives no documented
 same-user ChatGPT desktop profile selector. If an adapter ignores the profile
 or activates the daily instance, the independent workflow requires a
