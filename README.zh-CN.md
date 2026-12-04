@@ -100,3 +100,7 @@ ChatGPT 适配器的登录和 Dot 连接尚未在本项目中验证。
 都使用新建的测试数据，后一项会验证两个同时运行的进程。GitHub Actions
 工作流配置为在 macOS 上运行这两项测试。提交和审查规范见
 [Contributing](CONTRIBUTING.md)。
+
+## 许可证
+
+本仓库的代码和文档采用 [MIT 许可证](LICENSE)。第三方应用单独分发，适用各自的条款。

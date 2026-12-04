@@ -114,3 +114,8 @@ Run `./tests/cli.sh` and `./tests/instances.sh` from the repository root. Both
 use fresh synthetic state. The second test checks two processes running at
 the same time. The GitHub Actions workflow runs both on macOS. See
 [Contributing](CONTRIBUTING.md) for commit and review guidelines.
+
+## License
+
+The code and documentation in this repository are licensed under [MIT](LICENSE).
+Third-party applications are distributed separately under their own terms.
