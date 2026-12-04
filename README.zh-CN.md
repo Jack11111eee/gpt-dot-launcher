@@ -2,73 +2,99 @@
 
 [English](README.md)
 
-`gpt-dot` 在当前 macOS 用户会话中打开官方 ChatGPT 桌面端。请在 ChatGPT
-界面中登录，并允许 Dot 访问这台 Mac。日常工作如使用 CC Switch，可继续按现有
-方式管理。启动器只向 macOS 发出正常的 ChatGPT 打开请求。
+`gpt-dot` 在 macOS 上提供两路启动。日常入口在常规会话中打开官方
+ChatGPT 桌面端。Dot 入口把独立且初始为空的状态目录传给本地适配器。
+能启动独立桌面实例的适配器由你提供。日常入口可继续配合已有的 CC Switch
+工作流程使用。
 
 ## 快速开始
 
-1. 安装 [官方 ChatGPT 桌面端](https://chatgpt.com/download/)，放到
-   `/Applications/ChatGPT.app`。安装前可查看
+1. 将 [官方 ChatGPT 桌面端](https://chatgpt.com/download/) 安装到
+   `/Applications/ChatGPT.app`，供日常入口使用。安装前可查看
    [最新 macOS 系统要求](https://help.openai.com/en/articles/9275200-downloading-the-chatgpt-macos-app)。
-2. 在 Mac 桌面会话的终端中进入仓库根目录，查看帮助并打开 ChatGPT。
+2. 在仓库根目录查看帮助，需要时打开日常桌面端。
 
    ```sh
    ./bin/gpt-dot --help
+   ./bin/gpt-dot normal --foreground
+   ```
+
+3. 配置你自己的可执行 Dot 适配器。把它放在仓库外，并指定一个新的状态目录，
+   确保其父目录已存在。省略第二行时，启动器默认使用
+   `~/Library/Application Support/GPT Dot Launcher`。
+
+   ```sh
+   export GPT_DOT_ADAPTER="$HOME/bin/my-dot-adapter"
+   export GPT_DOT_STATE_DIR="$HOME/Library/Application Support/GPT Dot Test"
+   ./bin/gpt-dot status
    ./bin/gpt-dot start --foreground
    ```
 
-3. 在桌面端登录。打开 Dot 个人资料，在 **Computers**（电脑）下为这台 Mac
-   选择 **Allow access**（允许访问），并确认。
-4. 保持 Mac 在线和 ChatGPT 打开，在 **Computers** 下确认这台 Mac 可用。
-   如需断开连接，在同一页面选择 **Revoke access**（撤销访问）。
-   [OpenAI 的 Dot 设置和故障排查指南](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot)
+   `status` 检查启动配置。首次启动会在状态目录内新建 `profile`，后续启动
+   继续使用同一份配置。需要从空白状态开始时，请指定新的状态目录。
+
+## 本地适配器
+
+适配器需是位于绝对路径的可执行文件。它会收到配置目录的绝对路径和
+启动模式（`background` 或 `foreground`）两个参数。启动器以该配置目录为工作目录，
+向适配器提供 `HOME` 和 macOS 系统 `PATH`，并滤掉调用方的应用配置环境变量。
+如何使用配置目录、处理启动模式和重复启动，由适配器负责。
+
+如果后端提供指定配置目录和启动模式的参数，可以用类似下面的方式转发。
+请将可执行文件和选项换成后端实际支持的接口。
+
+```sh
+#!/bin/sh
+set -eu
+exec "/path/to/your/profile-aware-launcher" --profile "$1" --mode "$2"
+```
+
+示例参数属于这个占位后端。ChatGPT 适配器需要使用你已验证的方法在独立配置中
+启动签名的桌面端。OpenAI 的公开 Dot 指南说明了如何在桌面端登录并允许本地访问，
+其中没有同一 macOS 用户下的桌面端配置切换接口。如果适配器忽略配置目录或激活了
+日常窗口，需要另找能独立启动的后端。`gpt-dot` 的 Dot 启动入口要求提供适配器，
+日常桌面端通过显式的 `normal` 命令打开。
+[OpenAI 的 Dot 设置指南](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot)
+
+## 验收 ChatGPT 后端
+
+首次验证新适配器时，请使用和两个在用实例完全隔离的备用环境。项目用真实并行
+运行的测试进程验证状态文件与环境变量分离，并检查日常配置保持原样。真实
+ChatGPT 适配器的登录和 Dot 连接尚未在本项目中验证。
+
+1. 把 `GPT_DOT_STATE_DIR` 指向新路径。先按日常方式打开 ChatGPT，再在测试
+   环境中运行 `gpt-dot start --foreground`。确认出现独立的第二个窗口，且
+   初始未登录。如果日常窗口被激活，或新窗口显示日常账号已登录，请停止验收，
+   先不要登录。
+2. 在第二个桌面端的图形界面中登录，核对两个窗口使用的账号，并确认日常桌面端
+   仍沿用原来的设置。
+3. 在第二个桌面端打开 Dot 个人资料，在 **Computers**（电脑）下选择
+   **Allow access**（允许访问）并确认。保持 Mac 在线和 ChatGPT 打开，然后
+   在同一页面检查电脑是否可用。
+4. 通过应用菜单退出测试用 Dot 实例，再用相同的状态目录启动。确认它恢复登录
+   和连接，同时日常窗口仍可用。若需断开测试电脑，在 Dot 个人资料中选择
+   **Revoke access**（撤销访问）。
 
 ## 命令参考
 
-如需在当前终端直接使用 `gpt-dot`，请在仓库根目录执行以下命令。当前终端会
-优先使用仓库里的版本，原有启动器仍保留在磁盘上。
-
-```sh
-export PATH="$PWD/bin:$PATH"
-command -v gpt-dot
-```
-
 | 命令 | 行为 |
 | --- | --- |
-| `gpt-dot` 或 `gpt-dot start` | 打开 ChatGPT，并请求 macOS 将其留在后台。 |
-| `gpt-dot start --foreground` | 将 ChatGPT 切到前台，便于登录或设置。 |
+| `gpt-dot` 或 `gpt-dot start` | 通过已配置的适配器请求在后台启动 Dot 实例。 |
+| `gpt-dot start --foreground` | 请求在前台打开 Dot 实例，便于设置。 |
+| `gpt-dot normal [--foreground]` | 用日常环境打开常规 ChatGPT 桌面端。 |
+| `gpt-dot status` | 检查适配器和本地配置目录。实际连接请在 **Computers**（电脑）中查看。 |
 | `gpt-dot --help` | 显示帮助和示例。也可用 `help` 或 `-h`。 |
 
-可阅读[手册页源码](man/gpt-dot.1)，或在仓库根目录运行 `man ./man/gpt-dot.1`。
-退出状态为 `0` 表示帮助已显示，或 macOS 已接受启动请求。实际连接状态请以
-Dot 个人资料显示的结果为准。
+如需在当前终端直接使用 `gpt-dot`，可在仓库根目录执行
+`export PATH="$PWD/bin:$PATH"`，并用 `command -v gpt-dot` 确认命令指向
+仓库副本。可运行 `man ./man/gpt-dot.1` 查看[手册](man/gpt-dot.1)。
 
-## 从原启动器迁移
-
-原来的双开需要在 macOS 常规启动流程之外单独设置应用。这个版本使用 macOS 的
-Launch Services 正常打开 ChatGPT。OpenAI 文档介绍了桌面端的 Dot 设置，以及
-网页端和移动端的账号切换。目前这些文档没有提供在同一个 macOS 用户下运行两个
-独立登录的 ChatGPT 桌面实例的方式。
-[Apple Launch Services](https://developer.apple.com/documentation/coreservices/launch_services) ·
-[ChatGPT 账号切换](https://help.openai.com/en/articles/20001068-using-multiple-chatgpt-accounts-on-web-and-mobile)
-
-| 原命令 | 现在怎么操作 |
-| --- | --- |
-| `gpt-dot status` | 在 Dot 个人资料的 **Computers**（电脑）中查看。 |
-| `gpt-dot stop` | 在需要关闭的应用中选择 **ChatGPT > 退出 ChatGPT**。 |
-| `gpt-dot restart` | 从应用菜单退出 ChatGPT，再运行 `gpt-dot start`。 |
-
-这些原命令会显示对应的操作提示，并返回退出状态 `69`。
-
-如果日常工作需要另一个账号，可以在网页端登录日常账号，同时让已登录的桌面端供
-Dot 使用。如果两个工作流程都需要桌面端，可使用 macOS 的独立用户账号和快速用户
-切换，并在相应的 macOS 会话中通过官方桌面端登录。切换用户后 Dot 能否持续访问
-尚未验证，使用前请在 Dot 个人资料的 **Computers** 中确认。
-[Apple 的快速用户切换指南](https://support.apple.com/guide/mac-help/switch-quickly-between-users-mchlp2439/mac)
+原有 `stop` 和 `restart` 命令会显示图形界面操作提示。请在目标 Dot 实例
+自己的菜单中退出，再用 `gpt-dot start` 启动。
 
 ## 开发
 
-执行 `./tests/cli.sh` 可在隔离的 `PATH` 中测试命令，测试用替身模拟 macOS
-启动命令。GitHub Actions 工作流配置为在 macOS 上运行同样的检查。提交和审查规范见
+在仓库根目录运行 `./tests/cli.sh` 和 `./tests/instances.sh`。两项测试
+都使用新建的测试数据，后一项会验证两个同时运行的进程。GitHub Actions
+工作流配置为在 macOS 上运行这两项测试。提交和审查规范见
 [Contributing](CONTRIBUTING.md)。

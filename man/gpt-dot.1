@@ -3,68 +3,101 @@
 .Os macOS
 .Sh NAME
 .Nm gpt-dot
-.Nd open the official ChatGPT desktop app on macOS
+.Nd launch normal ChatGPT or a Dot adapter with separate state
 .Sh SYNOPSIS
 .Nm
 .Op Cm start Op Fl -foreground
 .Nm
+.Cm normal
+.Op Fl -foreground
+.Nm
+.Cm status
+.Nm
 .Cm help | Fl h | Fl -help
 .Sh DESCRIPTION
-.Nm
-asks macOS to open
+The
+.Cm normal
+command opens the official ChatGPT app at
 .Pa /Applications/ChatGPT.app
 in the current desktop session.
-By default, it requests that the app stay in the background.
-Install the official ChatGPT desktop app and sign in through its interface.
-To let Dot use the Mac, open the Dot profile, select Allow access under
-Computers, and confirm.
-Keep the Mac online and ChatGPT open.
-Use the same Computers panel to check availability or revoke access.
+It keeps the caller's normal environment, with Dot launcher settings removed.
 .Pp
-The launcher uses the normal macOS application launch path.
-There is no independent second app session in this workflow.
+The
+.Cm start
+command invokes a user-provided local adapter for Dot.
+This is the default command.
+The adapter gets an absolute profile directory and a launch mode
+.Pq Li background No or Li foreground .
+It starts in that directory with
+.Ev HOME
+and a macOS system
+.Ev PATH .
+The first launch creates a private state root and an empty profile.
+Only roots initialized by the launcher may be reused.
+The adapter must honor that profile and handle repeated launches.
+The official app is signed into through its graphical interface.
+Open Computers in the Dot profile to allow access and check the connection.
+.Pp
+The
+.Cm status
+command checks the adapter and profile without creating files or opening an app.
 .Sh OPTIONS
 .Bl -tag -width "--foreground"
-.It Cm start
-Open ChatGPT. This is the default when no command is supplied.
 .It Fl -foreground
+Request a foreground launch instead of a background launch.
 Use with
 .Cm start
-to bring ChatGPT to the foreground.
+or
+.Cm normal .
 .It Cm help , Fl h , Fl -help
 Show usage and examples.
 .El
+.Sh ENVIRONMENT
+.Bl -tag -width "GPT_DOT_STATE_DIR"
+.It Ev GPT_DOT_ADAPTER
+Absolute path to an executable local adapter.
+Required for
+.Cm start
+and
+.Cm status .
+.It Ev GPT_DOT_STATE_DIR
+Absolute path to the separate state root.
+Its parent must already exist.
+Defaults to
+.Pa "~/Library/Application Support/GPT Dot Launcher" .
+Specify a new root to initialize a blank profile.
+.El
 .Sh LEGACY COMMANDS
 .Bl -tag -width "restart"
-.It Cm status
-Check Computers in your Dot profile to see whether the Mac is available.
 .It Cm stop
-Use Quit ChatGPT in the app you want to close.
+Quit the intended Dot instance from its own app menu.
 .It Cm restart
-Quit ChatGPT from its menu, then run
+Quit the intended Dot instance and run
 .Nm Cm start .
 .El
 .Pp
-These commands display the corresponding instructions and return 69.
+These commands print instructions and return 69.
 .Sh EXIT STATUS
 .Bl -tag -width "69"
 .It 0
-Help was shown or macOS accepted the launch request.
+Help was shown, the local setup check passed, or the launcher succeeded.
 Check your sign-in and Dot connectivity in the app.
 .It 1
-macOS could not open the app.
-Check that the official installation is in Applications and run from a
-logged-in macOS desktop session.
+The normal app could not open or Dot state initialization failed.
 .It 64
 Invalid command or arguments.
 .It 69
-The command requires macOS or refers to a legacy session operation.
+macOS or a valid Dot configuration is required, or a legacy session command
+was requested.
 .El
+.Pp
+For an invoked Dot adapter, its exit status is propagated.
 .Sh EXAMPLES
 .Bd -literal -offset indent
-gpt-dot
+gpt-dot normal --foreground
+export GPT_DOT_ADAPTER="$HOME/bin/my-dot-adapter"
+gpt-dot status
 gpt-dot start --foreground
-gpt-dot --help
 .Ed
 .Sh SEE ALSO
 .Xr open 1
