@@ -19,5 +19,8 @@ jobs:
         run: |
           /bin/sh -n bin/gpt-dot
           /bin/sh -n tests/cli.sh
-      - name: Test CLI with isolated commands
-        run: ./tests/cli.sh
+          /bin/sh -n tests/instances.sh
+      - name: Test CLI and concurrent profile processes
+        run: |
+          ./tests/cli.sh
+          ./tests/instances.sh

@@ -3,21 +3,26 @@
 usage() {
     /bin/cat <<'HELP'
 Usage:
-  gpt-dot [start [--foreground]]
-  gpt-dot help | -h | --help
+  gpt-dot [start [--foreground]]   Start the Dot instance via a local adapter.
+  gpt-dot normal [--foreground]   Open the normal ChatGPT desktop app.
+  gpt-dot status                  Check the Dot launcher setup.
+  gpt-dot help | -h | --help       Show this help.
 
-Open /Applications/ChatGPT.app in the current macOS desktop session.
-The default launch requests that the app stay in the background.
-Use --foreground with start to bring ChatGPT forward for sign-in or setup.
+Dot settings:
+  GPT_DOT_ADAPTER    Absolute path to your executable local adapter.
+  GPT_DOT_STATE_DIR  Absolute path to the separate state root. Defaults to
+                     ~/Library/Application Support/GPT Dot Launcher.
+
+The Dot adapter receives a private profile directory and the launch mode
+(background or foreground). Configure it to use an independent app profile.
+The normal app uses its usual launch environment and settings.
 
 Examples:
-  gpt-dot
-  gpt-dot start --foreground
-  gpt-dot --help
+  gpt-dot normal --foreground
+  GPT_DOT_ADAPTER="$HOME/bin/dot-adapter" gpt-dot start
+  gpt-dot status
 
-Check the connection under Computers in your Dot profile. A successful
-launch request does not confirm sign-in or that Dot can reach the Mac.
-The legacy status, stop, and restart commands point to the GUI controls.
+Check Computers in the Dot profile for connection status.
 HELP
 }
 
@@ -26,6 +31,78 @@ fail() {
     shift
     printf 'gpt-dot: %s\n' "$@" >&2
     exit "$exit_code"
+}
+
+valid_absolute_path() {
+    case "$1" in
+        /|*/|*/./*|*/../*|*/.|*/..) return 1 ;;
+        /*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+configure_dot() {
+    adapter=${GPT_DOT_ADAPTER:-}
+    valid_absolute_path "$adapter" && [ -f "$adapter" ] && [ -x "$adapter" ] ||
+        fail 69 'Set GPT_DOT_ADAPTER to the absolute path of your executable local adapter.'
+
+    [ -n "${HOME:-}" ] || fail 69 'Set HOME to your macOS user home before starting Dot.'
+    state_dir=${GPT_DOT_STATE_DIR:-"$HOME/Library/Application Support/GPT Dot Launcher"}
+    valid_absolute_path "$state_dir" || fail 69 'Set GPT_DOT_STATE_DIR to an absolute path with a final directory name.'
+
+    # Resolve the existing parent without opening or listing it.
+    state_parent=$(/usr/bin/dirname "$state_dir")
+    state_parent=$(CDPATH='' cd -P "$state_parent" && pwd -P) ||
+        fail 69 'Create a parent directory for the new Dot state root and try again.'
+    state_dir=${state_parent%/}/${state_dir##*/}
+    profile_dir=$state_dir/profile
+    marker=$state_dir/.gpt-dot-profile-v1
+}
+
+private_directory() {
+    [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] &&
+        [ "$(/usr/bin/stat -f %Lp "$1")" = 700 ]
+}
+
+dot_state_ready() {
+    private_directory "$state_dir" && private_directory "$profile_dir" &&
+        [ -f "$marker" ] && [ ! -L "$marker" ] && [ -O "$marker" ] && [ ! -s "$marker" ]
+}
+
+check_existing_dot_state() {
+    dot_state_ready ||
+        fail 69 'The Dot state root already exists and could not be verified as a private managed root.' \
+            'Choose a new path with GPT_DOT_STATE_DIR. Existing data was left in place.'
+}
+
+start_dot() {
+    # Keep the ownership marker outside the app profile, which starts empty.
+    umask 077
+    if [ -e "$state_dir" ] || [ -L "$state_dir" ]; then
+        check_existing_dot_state
+    else
+        if /bin/mkdir -m 700 "$state_dir"; then
+            /bin/mkdir -m 700 "$profile_dir" && (set -C; : > "$marker") ||
+                fail 1 'Could not initialize the Dot state root. Choose a new path.'
+        else
+            # Another invocation may have initialized the same root.
+            check_existing_dot_state
+        fi
+    fi
+
+    CDPATH='' cd -P "$profile_dir" || fail 1 'Could not enter the Dot profile directory.'
+    # The adapter receives no inherited credentials, app overrides, or launcher settings.
+    exec /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+        "$adapter" "$profile_dir" "$launch_mode"
+}
+
+run_normal() {
+    # Preserve the caller's normal settings while removing Dot launcher inputs.
+    unset GPT_DOT_ADAPTER GPT_DOT_STATE_DIR
+    if ! open "$@" -a /Applications/ChatGPT.app; then
+        fail 1 'Could not open /Applications/ChatGPT.app.' \
+            'Check that the official app is in Applications and start from a logged-in macOS desktop.'
+    fi
 }
 
 action=${1-start}
@@ -39,35 +116,46 @@ case "$action" in
         usage
         exit 0
         ;;
-    start)
+    start|normal)
+        launch_mode=background
         case "$#" in
             0) set -- -g ;;
             1)
                 case "$1" in
-                    --foreground) set -- ;;
+                    --foreground) launch_mode=foreground; set -- ;;
                     -h|--help) usage; exit 0 ;;
-                    *) fail 64 'Unknown start option. Run gpt-dot --help.' ;;
+                    *) fail 64 'Unknown launch option. Run gpt-dot --help.' ;;
                 esac
                 ;;
-            *) fail 64 'Start accepts one option. Run gpt-dot --help.' ;;
+            *) fail 64 'Launch accepts one option. Run gpt-dot --help.' ;;
         esac
         ;;
-    status|stop|restart)
+    status)
+        [ "$#" -eq 0 ] || fail 64 'Status takes no arguments. Run gpt-dot --help.'
+        ;;
+    stop|restart)
         [ "$#" -eq 0 ] || fail 64 'Unexpected arguments. Run gpt-dot --help.'
         case "$action" in
-            status) fail 69 'Check Computers in your Dot profile to see whether this Mac is available.' ;;
-            stop) fail 69 'Use ChatGPT > Quit ChatGPT in the app you want to close.' ;;
-            restart) fail 69 'Quit ChatGPT from its app menu, then run gpt-dot start.' ;;
+            stop) fail 69 'Use the app menu to quit the Dot instance you opened.' ;;
+            restart) fail 69 'Quit the Dot instance from its app menu, then run gpt-dot start.' ;;
         esac
         ;;
-    *)
-        fail 64 'Unknown command. Run gpt-dot --help.'
-        ;;
+    *) fail 64 'Unknown command. Run gpt-dot --help.' ;;
 esac
 
-[ "$(uname -s)" = Darwin ] || fail 69 'Launching the app requires a macOS desktop session.'
+[ "$(uname -s)" = Darwin ] || fail 69 'This command requires macOS.'
 
-if ! open "$@" -a /Applications/ChatGPT.app; then
-    fail 1 'Could not open /Applications/ChatGPT.app.' \
-        'Check that the official app is in Applications and start from a logged-in macOS desktop.'
-fi
+case "$action" in
+    normal) run_normal "$@" ;;
+    start) configure_dot; start_dot ;;
+    status)
+        configure_dot
+        if [ -e "$state_dir" ] || [ -L "$state_dir" ]; then
+            check_existing_dot_state
+            printf '%s\n' 'A private Dot profile is ready.'
+        else
+            printf '%s\n' 'A blank Dot profile will be created on first start.'
+        fi
+        printf '%s\n' 'Check Computers in your Dot profile for the connection status.'
+        ;;
+esac
