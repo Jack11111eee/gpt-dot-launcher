@@ -1,0 +1,70 @@
+.Dd December 4, 2026
+.Dt GPT-DOT 1
+.Os macOS
+.Sh NAME
+.Nm gpt-dot
+.Nd open the official ChatGPT desktop app on macOS
+.Sh SYNOPSIS
+.Nm
+.Op Cm start Op Fl -foreground
+.Nm
+.Cm help | Fl h | Fl -help
+.Sh DESCRIPTION
+.Nm
+asks macOS to open
+.Pa /Applications/ChatGPT.app
+in the current desktop session.
+By default, it requests that the app stay in the background.
+Install the official ChatGPT desktop app and sign in through its interface.
+To let Dot use the Mac, open the Dot profile, select Allow access under
+Computers, and confirm.
+Keep the Mac online and ChatGPT open.
+Use the same Computers panel to check availability or revoke access.
+.Pp
+The launcher uses the normal macOS application launch path.
+There is no independent second app session in this workflow.
+.Sh OPTIONS
+.Bl -tag -width "--foreground"
+.It Cm start
+Open ChatGPT. This is the default when no command is supplied.
+.It Fl -foreground
+Use with
+.Cm start
+to bring ChatGPT to the foreground.
+.It Cm help , Fl h , Fl -help
+Show usage and examples.
+.El
+.Sh LEGACY COMMANDS
+.Bl -tag -width "restart"
+.It Cm status
+Check Computers in your Dot profile to see whether the Mac is available.
+.It Cm stop
+Use Quit ChatGPT in the app you want to close.
+.It Cm restart
+Quit ChatGPT from its menu, then run
+.Nm Cm start .
+.El
+.Pp
+These commands display the corresponding instructions and return 69.
+.Sh EXIT STATUS
+.Bl -tag -width "69"
+.It 0
+Help was shown or macOS accepted the launch request.
+Check your sign-in and Dot connectivity in the app.
+.It 1
+macOS could not open the app.
+Check that the official installation is in Applications and run from a
+logged-in macOS desktop session.
+.It 64
+Invalid command or arguments.
+.It 69
+The command requires macOS or refers to a legacy session operation.
+.El
+.Sh EXAMPLES
+.Bd -literal -offset indent
+gpt-dot
+gpt-dot start --foreground
+gpt-dot --help
+.Ed
+.Sh SEE ALSO
+.Xr open 1
