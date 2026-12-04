@@ -1,0 +1,73 @@
+#!/bin/sh
+
+usage() {
+    /bin/cat <<'HELP'
+Usage:
+  gpt-dot [start [--foreground]]
+  gpt-dot help | -h | --help
+
+Open /Applications/ChatGPT.app in the current macOS desktop session.
+The default launch requests that the app stay in the background.
+Use --foreground with start to bring ChatGPT forward for sign-in or setup.
+
+Examples:
+  gpt-dot
+  gpt-dot start --foreground
+  gpt-dot --help
+
+Check the connection under Computers in your Dot profile. A successful
+launch request does not confirm sign-in or that Dot can reach the Mac.
+The legacy status, stop, and restart commands point to the GUI controls.
+HELP
+}
+
+fail() {
+    exit_code=$1
+    shift
+    printf 'gpt-dot: %s\n' "$@" >&2
+    exit "$exit_code"
+}
+
+action=${1-start}
+if [ "$#" -gt 0 ]; then
+    shift
+fi
+
+case "$action" in
+    help|-h|--help)
+        [ "$#" -eq 0 ] || fail 64 'Help takes no arguments. Run gpt-dot --help.'
+        usage
+        exit 0
+        ;;
+    start)
+        case "$#" in
+            0) set -- -g ;;
+            1)
+                case "$1" in
+                    --foreground) set -- ;;
+                    -h|--help) usage; exit 0 ;;
+                    *) fail 64 'Unknown start option. Run gpt-dot --help.' ;;
+                esac
+                ;;
+            *) fail 64 'Start accepts one option. Run gpt-dot --help.' ;;
+        esac
+        ;;
+    status|stop|restart)
+        [ "$#" -eq 0 ] || fail 64 'Unexpected arguments. Run gpt-dot --help.'
+        case "$action" in
+            status) fail 69 'Check Computers in your Dot profile to see whether this Mac is available.' ;;
+            stop) fail 69 'Use ChatGPT > Quit ChatGPT in the app you want to close.' ;;
+            restart) fail 69 'Quit ChatGPT from its app menu, then run gpt-dot start.' ;;
+        esac
+        ;;
+    *)
+        fail 64 'Unknown command. Run gpt-dot --help.'
+        ;;
+esac
+
+[ "$(uname -s)" = Darwin ] || fail 69 'Launching the app requires a macOS desktop session.'
+
+if ! open "$@" -a /Applications/ChatGPT.app; then
+    fail 1 'Could not open /Applications/ChatGPT.app.' \
+        'Check that the official app is in Applications and start from a logged-in macOS desktop.'
+fi
