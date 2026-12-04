@@ -1,0 +1,248 @@
+#!/usr/bin/python3
+"""Launch the installed ChatGPT executable against a dedicated launcher profile."""
+
+import fcntl
+import os
+from pathlib import Path
+import plistlib
+import select
+import stat
+import subprocess
+import sys
+
+APP = Path("/Applications/ChatGPT.app")
+APP_BUILD = "33106"
+APP_ID = "com.openai.codex"
+APP_EXECUTABLE = "ChatGPT"
+PUBLISHER = "2DC432GLL2"
+CONFIG = b'cli_auth_credentials_store = "file"\n'
+PROFILE_MARKER = ".chatgpt-profile-v1"
+PROFILE_LOCK = ".chatgpt-launch.lock"
+PID_RECORD = ".chatgpt-active"
+PRIVATE_MODE = 0o700
+ENV_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
+
+
+class AdapterError(Exception):
+    pass
+
+
+def signed_executable(bundle=APP):
+    """Read public bundle metadata and verify the exact reviewed signed build."""
+    if sys.platform != "darwin" or not bundle.is_dir() or bundle.is_symlink():
+        raise AdapterError("Install the signed ChatGPT desktop app in Applications.")
+    requirement = (
+        f'anchor apple generic and identifier "{APP_ID}" '
+        f'and certificate leaf[subject.OU] = "{PUBLISHER}"'
+    )
+    for options in (("--strict", f"-R={requirement}"), ("--strict", "--deep")):
+        check = subprocess.run(
+            ["/usr/bin/codesign", "--verify", *options, str(bundle)],
+            capture_output=True, check=False,
+        )
+        if check.returncode:
+            raise AdapterError("The ChatGPT signature could not be verified.")
+    with (bundle / "Contents" / "Info.plist").open("rb") as manifest:
+        info = plistlib.load(manifest)
+    if (
+        info.get("CFBundleIdentifier") != APP_ID
+        or info.get("CFBundleExecutable") != APP_EXECUTABLE
+        or info.get("CFBundleVersion") != APP_BUILD
+        or "ElectronAsarIntegrity" not in info
+    ):
+        raise AdapterError("This ChatGPT build has not been reviewed for separate profiles.")
+    return bundle / "Contents" / "MacOS" / APP_EXECUTABLE
+
+
+def private_directory(path):
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != PRIVATE_MODE:
+        raise AdapterError("The Dot profile directories must be private, owned directories.")
+
+
+def open_private_file(path, flags):
+    fd = os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    info = os.fstat(fd)
+    if (
+        not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+        or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1
+    ):
+        os.close(fd)
+        raise AdapterError("An adapter control file is not a private regular file.")
+    return fd
+
+
+def write_new(path, value):
+    with os.fdopen(open_private_file(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL), "wb") as stream:
+        stream.write(value)
+
+
+def read_own(path, limit):
+    with os.fdopen(open_private_file(path, os.O_RDONLY), "rb") as stream:
+        return stream.read(limit + 1)
+
+
+def require_managed_or_empty(profile):
+    entries = {item.name for item in profile.iterdir()}
+    if PROFILE_MARKER not in entries and entries - {PROFILE_LOCK}:
+        raise AdapterError("Choose a new state root. The existing profile belongs to another adapter or is incomplete.")
+
+
+def prepare_profile(profile):
+    desktop = profile / "desktop"
+    cache = profile / "cache"
+    helper = profile / "helper"
+    marker = profile / PROFILE_MARKER
+    require_managed_or_empty(profile)
+    if not marker.exists() and not marker.is_symlink():
+        for directory in (desktop, cache, helper):
+            directory.mkdir(mode=PRIVATE_MODE)
+        write_new(helper / "config.toml", CONFIG)
+        write_new(marker, b"")
+    for directory in (desktop, cache, helper):
+        private_directory(directory)
+    if read_own(marker, 0) or read_own(helper / "config.toml", len(CONFIG)) != CONFIG:
+        raise AdapterError("The isolated file credential configuration changed. No application was launched.")
+    return desktop, cache, helper
+
+
+def check_previous_start(record):
+    if not record.exists() and not record.is_symlink():
+        return
+    raw = read_own(record, 12).strip()
+    if not raw.isdigit() or int(raw) < 2:
+        raise AdapterError("The previous launch was interrupted before its process could be recorded.")
+    process = subprocess.run(
+        ["/bin/ps", "-p", raw.decode("ascii"), "-o", "pid="],
+        capture_output=True, check=False,
+    )
+    if process.stdout.strip() or process.returncode not in (0, 1) or process.stderr:
+        raise AdapterError("A previous Dot launch may still be running.")
+    record.unlink()
+
+
+def run_desktop(executable, profile, directories, report):
+    desktop, cache, helper = directories
+    record = profile / PID_RECORD
+    write_new(record, b"starting\n")
+    child = None
+    try:
+        child = subprocess.Popen(
+            [str(executable), f"--user-data-dir={desktop}", f"--disk-cache-dir={cache}"],
+            cwd=profile,
+            env={
+                "HOME": os.environ["HOME"],
+                "PATH": ENV_PATH,
+                "CODEX_HOME": str(helper),
+                "CODEX_ELECTRON_USER_DATA_PATH": str(desktop),
+            },
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        with os.fdopen(open_private_file(record, os.O_WRONLY | os.O_TRUNC), "w") as stream:
+            stream.write(f"{child.pid}\n")
+        try:
+            child.wait(timeout=1.0)
+        except subprocess.TimeoutExpired:
+            report(True)
+            return 0 if child.wait() == 0 else 1
+        report(False)
+        return 1
+    finally:
+        if child is None or child.poll() is not None:
+            record.unlink()
+
+
+def background(executable, profile, directories):
+    read_fd, write_fd = os.pipe()
+    try:
+        pid = os.fork()
+    except OSError:
+        os.close(read_fd)
+        os.close(write_fd)
+        raise
+    if pid == 0:
+        os.close(read_fd)
+        # The detached supervisor inherits the held profile lock until the app exits.
+        def report(success):
+            try:
+                os.write(write_fd, b"1" if success else b"0")
+            except BrokenPipeError:
+                pass
+
+        exit_status = 1
+        try:
+            os.setsid()
+            with open(os.devnull, "r+b", buffering=0) as null:
+                for descriptor in (0, 1, 2):
+                    os.dup2(null.fileno(), descriptor)
+            exit_status = run_desktop(executable, profile, directories, report)
+        except (OSError, AdapterError, KeyError):
+            report(False)
+        finally:
+            os._exit(exit_status)
+
+    os.close(write_fd)
+    try:
+        ready, _, _ = select.select([read_fd], [], [], 8)
+        if not ready:
+            raise AdapterError("The launch supervisor has not confirmed startup. Check the existing launch before retrying.")
+        if os.read(read_fd, 1) != b"1":
+            raise AdapterError("The separate ChatGPT process exited or failed during startup.")
+    finally:
+        os.close(read_fd)
+    print("The separate ChatGPT process is running. Check the Dot profile in the app.")
+    return 0
+
+
+def launch(executable, profile, mode):
+    if not profile.is_absolute() or profile.resolve() != profile:
+        raise AdapterError("Use an absolute Dot profile path without symbolic links.")
+    private_directory(profile)
+    lock_path = profile / PROFILE_LOCK
+    if not lock_path.exists() and not lock_path.is_symlink():
+        require_managed_or_empty(profile)
+    with os.fdopen(open_private_file(lock_path, os.O_RDWR | os.O_CREAT), "rb+") as lock:
+        try:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("This Dot profile is already in use or starting.")
+            return 0
+        check_previous_start(profile / PID_RECORD)
+        directories = prepare_profile(profile)
+        if mode == "background":
+            return background(executable, profile, directories)
+
+        def report(success):
+            if success:
+                print("The separate ChatGPT process is running. Check the Dot profile in the app.", flush=True)
+            else:
+                print("The separate ChatGPT process exited or failed during startup.", file=sys.stderr)
+
+        return run_desktop(executable, profile, directories, report)
+
+
+def main(args):
+    if args == ["--check"]:
+        try:
+            signed_executable()
+        except (AdapterError, OSError, ValueError, plistlib.InvalidFileException):
+            print("Could not verify a supported signed ChatGPT build.", file=sys.stderr)
+            return 69
+        print("Reviewed ChatGPT build and code signature verified.")
+        return 0
+    if len(args) != 2 or args[1] not in ("background", "foreground"):
+        print("Usage: gpt-dot-chatgpt-adapter /absolute/profile {background|foreground}", file=sys.stderr)
+        return 64
+    os.umask(0o077)
+    try:
+        return launch(signed_executable(), Path(args[0]), args[1])
+    except AdapterError as error:
+        print(f"gpt-dot-chatgpt-adapter: {error}", file=sys.stderr)
+    except (OSError, ValueError, KeyError, plistlib.InvalidFileException):
+        print("gpt-dot-chatgpt-adapter: unable to verify or initialize the isolated launch.", file=sys.stderr)
+    return 69
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

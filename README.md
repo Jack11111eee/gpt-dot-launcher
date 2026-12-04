@@ -108,6 +108,53 @@ checkout. This changes command resolution for the current shell. Read the
 Legacy `stop` and `restart` give GUI instructions. Quit the intended Dot
 instance from its own menu, then use `gpt-dot start` to open it again.
 
+## Built-in ChatGPT adapter preview
+
+The local preview includes `bin/gpt-dot-chatgpt-adapter`. Its executable
+verification can run without opening ChatGPT.
+
+```sh
+./bin/gpt-dot-chatgpt-adapter --check
+/usr/bin/python3 -I -B tests/chatgpt_adapter.py -v
+```
+
+With an isolation-tested macOS installation, configure
+`GPT_DOT_ADAPTER="$PWD/bin/gpt-dot-chatgpt-adapter"` and choose a new
+`GPT_DOT_STATE_DIR` with an existing parent. The adapter uses separate desktop,
+cache and helper directories. The preview accepts only the reviewed signed
+build. The `normal` command keeps the standard launcher behavior. To roll
+back, invoke the previous launcher or set `GPT_DOT_ADAPTER` to your previous
+adapter and use its previous state directory. Keep both sets of state intact.
+
+The acceptance test still requires a desktop environment isolated from daily
+sessions. Use the official bundled Codex helper's device-code login with
+`CODEX_HOME` set to the preview's private `profile/helper` directory.
+The account or workspace must allow device-code login. This flow lets the
+user choose the intended account in the browser. Keep the desktop's ordinary
+sign-in links out of this test, since macOS can route a link to the default
+app instance. [Codex authentication](https://developers.openai.com/codex/auth)
+
+Once the separate desktop opens signed out and the adapter has created the
+private file-store configuration, run the device flow from the same shell:
+
+```sh
+/usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+  CODEX_HOME="$GPT_DOT_STATE_DIR/profile/helper" \
+  "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex" \
+  login --device-auth
+```
+
+The background mode detaches the launcher from the terminal. macOS and the
+desktop app control window focus. Foreground mode keeps the terminal attached
+until the separate desktop exits. When a signed app update changes the build,
+the preview will stop at preflight and preserve the profile for revalidation.
+
+In the isolated test arrangement, verify the separate desktop instance uses
+the new profile before signing in, confirm the helper writes only to its
+private home, enable **Computers** in the Dot profile, and verify access
+again after quitting and reopening just the test instance. The live
+desktop login and Dot continuity checks are pending.
+
 ## Development
 
 Run `./tests/cli.sh` and `./tests/instances.sh` from the repository root. Both

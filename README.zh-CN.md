@@ -94,6 +94,46 @@ ChatGPT 适配器的登录和 Dot 连接尚未在本项目中验证。
 原有 `stop` 和 `restart` 命令会显示图形界面操作提示。请在目标 Dot 实例
 自己的菜单中退出，再用 `gpt-dot start` 启动。
 
+## 内置 ChatGPT 适配器预览
+
+本地候选版包含 `bin/gpt-dot-chatgpt-adapter`。以下命令可核对程序签名和构建版本，
+并运行隔离进程测试，期间不打开 ChatGPT。
+
+```sh
+./bin/gpt-dot-chatgpt-adapter --check
+/usr/bin/python3 -I -B tests/chatgpt_adapter.py -v
+```
+
+在已经确认可隔离的 macOS 环境中，将 `GPT_DOT_ADAPTER` 设为
+`"$PWD/bin/gpt-dot-chatgpt-adapter"`，并为 `GPT_DOT_STATE_DIR` 选择一个
+父目录已存在的新路径。适配器分别管理桌面数据、缓存和辅助进程状态。
+预览仅接受已审查的签名构建，`normal` 沿用常规打开方式。回退时可使用原启动器，
+或恢复原适配器和对应的状态目录。两套状态均可保留。
+
+验收需要一个和日常会话隔离的桌面环境。使用官方随附的 Codex 辅助程序进行设备码
+登录，并将 `CODEX_HOME` 指向预览的私有 `profile/helper` 目录。账号或工作区需
+允许设备码登录，用户在浏览器中选择目标账号。常规桌面登录链接可能被 macOS
+交给默认实例，验收时应走设备码入口。
+[Codex 身份验证说明](https://developers.openai.com/codex/auth)
+
+确认测试桌面端以独立的未登录状态打开、适配器已生成私有文件存储配置后，可在
+同一个终端发起设备码登录。
+
+```sh
+/usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+  CODEX_HOME="$GPT_DOT_STATE_DIR/profile/helper" \
+  "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex" \
+  login --device-auth
+```
+
+后台模式会让启动器脱离终端，窗口焦点由 macOS 和桌面应用决定。前台模式会保持
+终端连接，直到独立桌面进程退出。签名应用升级后，若构建版本有变化，候选版会在
+预检阶段停止，保留配置目录供重新验证。
+
+在隔离环境中，登录前确认第二个桌面实例使用新配置目录，核对辅助程序只将状态写入
+自己的私有目录，再在 Dot 个人资料的 **Computers** 中启用并检查访问。
+仅退出测试实例，重新打开后再次验证。真实桌面登录和 Dot 持久在线仍待验收。
+
 ## 开发
 
 在仓库根目录运行 `./tests/cli.sh` 和 `./tests/instances.sh`。两项测试
